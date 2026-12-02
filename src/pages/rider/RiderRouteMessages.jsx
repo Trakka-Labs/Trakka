@@ -19,6 +19,7 @@ import {
 } from '../../lib/api'
 import { ORDER_STATUS_META, ORDER_STATUSES } from '../../lib/statuses'
 import { humanTime } from '../../lib/formatDate'
+import { riderDashboardHref, riderRouteToken } from '../../lib/riderRouteContext'
 
 const STOPS_PAGE_SIZE = 5
 const MESSAGES_PAGE_SIZE = 30
@@ -47,16 +48,9 @@ const STATUS_ACTIONS = ['pickup_in_progress', 'picked_up', 'in_transit', 'arrivi
   .map((value) => ({ value, label: ORDER_STATUS_LABELS[value] }))
 
 
-function readToken(routeRunId) {
-  const storageKey = `trakka-rider-route-access:${routeRunId}`
-  const fragmentToken = new URLSearchParams(window.location.hash.slice(1)).get('access')
-  if (fragmentToken) sessionStorage.setItem(storageKey, fragmentToken)
-  return fragmentToken || sessionStorage.getItem(storageKey) || ''
-}
-
 export default function RiderRouteMessages() {
   const { routeRunId } = useParams()
-  const token = useMemo(() => readToken(routeRunId), [routeRunId])
+  const token = useMemo(() => riderRouteToken(routeRunId), [routeRunId])
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'chat' ? 'chat' : 'stops')
   const [route, setRoute] = useState(null)
   const [conversation, setConversation] = useState(null)
@@ -233,7 +227,7 @@ export default function RiderRouteMessages() {
       <header className="sticky top-0 z-20 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface)]/95 px-4 py-3 backdrop-blur-xl">
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-4">
             <Link
-              to={`/rider/dashboard#${new URLSearchParams({ access: token, route: routeRunId }).toString()}`}
+              to={riderDashboardHref(routeRunId, token)}
               className="flex min-h-11 items-center gap-2.5 rounded-lg pr-2"
             >
               <Logo size={27} /><span className="font-semibold text-[var(--color-paper)]">Trakka</span>

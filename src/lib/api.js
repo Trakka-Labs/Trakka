@@ -189,6 +189,10 @@ export function getDrivers({ page = 1, pageSize = 20 } = {}) {
   return request(`/drivers?page=${page}&pageSize=${pageSize}`)
 }
 
+export function getDriverSummary() {
+  return request('/drivers/summary')
+}
+
 export function searchWorkspace(query, limit = 6, page = 1) {
   return request(
     `/search?q=${encodeURIComponent(query)}&limit=${limit}&page=${page}`,
@@ -245,18 +249,53 @@ export function createRiderRouteAccess(routeRunId) {
   })
 }
 
-export function getRiderRouteMessages(routeRunId, token) {
-  return request(`/rider/communications/routes/${encodeURIComponent(routeRunId)}/messages`, {
-    headers: { 'x-rider-route-token': token },
+export function requestDriverCode(phone) {
+  return request('/driver/auth/request-code', {
+    method: 'POST',
+    body: json({ phone }),
   })
 }
 
-export function sendRiderRouteMessage(routeRunId, token, body, clientMessageId) {
-  return request(`/rider/communications/routes/${encodeURIComponent(routeRunId)}/messages`, {
+export function verifyDriverCode(phone, code) {
+  return request('/driver/auth/verify-code', {
     method: 'POST',
-    headers: { 'x-rider-route-token': token },
-    body: json({ body, clientMessageId }),
+    body: json({ phone, code }),
   })
+}
+
+export function getDriverMe() {
+  return request('/driver/me')
+}
+
+export function getDriverRoutes() {
+  return request('/driver/routes')
+}
+
+export function logoutDriver() {
+  return request('/driver/auth/logout', { method: 'POST', body: '{}' })
+}
+
+function riderAccessOptions(token, options = {}) {
+  return token
+    ? { ...options, headers: { ...options.headers, 'x-rider-route-token': token } }
+    : options
+}
+
+export function getRiderRouteMessages(routeRunId, token) {
+  return request(
+    `/rider/communications/routes/${encodeURIComponent(routeRunId)}/messages`,
+    riderAccessOptions(token),
+  )
+}
+
+export function sendRiderRouteMessage(routeRunId, token, body, clientMessageId) {
+  return request(
+    `/rider/communications/routes/${encodeURIComponent(routeRunId)}/messages`,
+    riderAccessOptions(token, {
+      method: 'POST',
+      body: json({ body, clientMessageId }),
+    }),
+  )
 }
 
 export function createDispatchBatches(orderIds) {
@@ -336,69 +375,64 @@ export function submitDeliveryFeedback(token, payload) {
 // -------------------------------------------------------------- rider (ops)
 
 export function getRiderRoute(routeRunId, token) {
-  return request(`/rider/routes/${encodeURIComponent(routeRunId)}`, {
-    headers: { 'x-rider-route-token': token },
-  })
+  return request(
+    `/rider/routes/${encodeURIComponent(routeRunId)}`,
+    riderAccessOptions(token),
+  )
 }
 
 export function acceptRiderAssignment(routeRunId, token) {
-  return request(`/rider/routes/${encodeURIComponent(routeRunId)}/assignment/accept`, {
-    method: 'POST',
-    headers: { 'x-rider-route-token': token },
-    body: '{}',
-  })
+  return request(
+    `/rider/routes/${encodeURIComponent(routeRunId)}/assignment/accept`,
+    riderAccessOptions(token, { method: 'POST', body: '{}' }),
+  )
 }
 
 export function declineRiderAssignment(routeRunId, token) {
-  return request(`/rider/routes/${encodeURIComponent(routeRunId)}/assignment/decline`, {
-    method: 'POST',
-    headers: { 'x-rider-route-token': token },
-    body: '{}',
-  })
+  return request(
+    `/rider/routes/${encodeURIComponent(routeRunId)}/assignment/decline`,
+    riderAccessOptions(token, { method: 'POST', body: '{}' }),
+  )
 }
 
 export function sendRiderPing(routeRunId, token, ping) {
-  return request(`/rider/routes/${encodeURIComponent(routeRunId)}/ping`, {
-    method: 'POST',
-    headers: { 'x-rider-route-token': token },
-    body: json(ping),
-  })
+  return request(
+    `/rider/routes/${encodeURIComponent(routeRunId)}/ping`,
+    riderAccessOptions(token, { method: 'POST', body: json(ping) }),
+  )
 }
 
 export function reportRiderDelay(routeRunId, token, reason, note) {
-  return request(`/rider/routes/${encodeURIComponent(routeRunId)}/delays`, {
-    method: 'POST',
-    headers: { 'x-rider-route-token': token },
-    body: json({ reason, note }),
-  })
+  return request(
+    `/rider/routes/${encodeURIComponent(routeRunId)}/delays`,
+    riderAccessOptions(token, { method: 'POST', body: json({ reason, note }) }),
+  )
 }
 
 export function prepareDeliveryVerification(routeRunId, token, orderId) {
   return request(
     `/rider/routes/${encodeURIComponent(routeRunId)}/tasks/${encodeURIComponent(orderId)}/prepare-delivery`,
-    { method: 'POST', headers: { 'x-rider-route-token': token }, body: '{}' },
+    riderAccessOptions(token, { method: 'POST', body: '{}' }),
   )
 }
 
 export function verifyDeliveryOtp(routeRunId, token, orderId, otp) {
   return request(
     `/rider/routes/${encodeURIComponent(routeRunId)}/tasks/${encodeURIComponent(orderId)}/verify-delivery`,
-    {
+    riderAccessOptions(token, {
       method: 'POST',
-      headers: { 'x-rider-route-token': token },
       body: json({ otp }),
-    },
+    }),
   )
 }
 
 export function updateStopStatus(routeRunId, token, orderId, status) {
   return request(
     `/rider/routes/${encodeURIComponent(routeRunId)}/tasks/${encodeURIComponent(orderId)}/status`,
-    {
+    riderAccessOptions(token, {
       method: 'POST',
-      headers: { 'x-rider-route-token': token },
       body: json({ status }),
-    },
+    }),
   )
 }
 

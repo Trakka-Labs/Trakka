@@ -3,8 +3,9 @@
 Trakka is a web-based logistics management platform that helps logistics businesses create, manage, track, and complete deliveries while giving customers real-time visibility into their packages through a unique WhatsApp tracking link.
 
 This project contains the React/Vite frontend and a standalone NestJS backend
-under `backend/`. Local testing uses a persistent SQLite database and does not
-require Docker, PostgreSQL, Redis, or seeded accounts.
+under `Trakka-backend/`. Local testing uses a PostgreSQL + PostGIS database
+(started with `npm --prefix Trakka-backend run db:up`) and does not require
+seeded accounts.
 
 ## Setup
 
@@ -12,23 +13,27 @@ Install both projects:
 
 ```bash
 npm install
-npm --prefix backend install
+npm --prefix Trakka-backend install
 ```
 
 Start the backend in one terminal:
 
 ```bash
-npm run dev:backend
+cd Trakka-backend
+npm run db:up
+npm run migrate
+npm run start:dev
 ```
 
-From inside `backend/`, the equivalent compiled-server workflow is:
+From inside `Trakka-backend/`, the equivalent compiled-server workflow is:
 
 ```bash
-npm start
+npm run build && npm run start:compiled
 ```
 
-`npm start` runs current backend source for local development. To verify the
-compiled production output, use `npm run build && npm run start:compiled`.
+`npm run start:dev` runs the TypeScript source directly. `npm run db:up`
+starts PostgreSQL 16 + PostGIS on `127.0.0.1:5432`; `npm run migrate` applies
+the numbered migrations before the server boots.
 
 Start the frontend in another:
 
@@ -38,7 +43,7 @@ npm run dev
 
 Vite proxies `/api/*` to `http://127.0.0.1:8080`. Register a new business
 through the UI; no demo credentials or seeded operational data exist. Local
-records persist in `backend/data/trakka-local.sqlite`.
+records persist in the PostgreSQL database started by `db:up`.
 
 ### Create a test delivery in the browser
 
@@ -75,17 +80,17 @@ Optional delivery overrides include `TRAKKA_PICKUP_ADDRESS`,
 `TRAKKA_RECIPIENT_PHONE`, `TRAKKA_PACKAGE_DESCRIPTION`,
 `TRAKKA_DECLARED_VALUE`, and `TRAKKA_DELIVERY_FEE`.
 
-Google sign-in/sign-up requires a Google Web Client ID in `backend/.env` and
-starting the API with `npm --prefix backend run start:env`. Full setup:
-[`backend/docs/GOOGLE_AUTH.md`](backend/docs/GOOGLE_AUTH.md).
+Google sign-in/sign-up requires a Google Web Client ID in `Trakka-backend/.env`
+and starting the API with `npm --prefix Trakka-backend run start:env`. Full
+setup: [`Trakka-backend/docs/GOOGLE_AUTH.md`](Trakka-backend/docs/GOOGLE_AUTH.md).
 
 Validation commands:
 
 ```bash
 npm run lint
 npm run build
-npm --prefix backend run typecheck
-npm --prefix backend test
+npm --prefix Trakka-backend run typecheck
+npm --prefix Trakka-backend test
 ```
 
 ## Structure
@@ -98,19 +103,4 @@ src/
     Navbar.jsx
     Footer.jsx
   hooks/         → useScrollReveal, useActiveSection, usePrefersReducedMotion, useCountUp
-  index.css      → design tokens (colors, type) + base styles
-  lib/api.js     → local/remote backend client
-  App.jsx        → route assembly
 ```
-
-## Design system
-
-- Colors, fonts defined as CSS variables in `src/index.css` under `@theme` (Tailwind v4 CSS-first config — no `tailwind.config.js`).
-- Fonts: Inter for display/body text and JetBrains Mono for tracking IDs, labels, and tabular data, following `docs/DESIGN.md`.
-- Signature visual: `RouteTicker` component — the live route/dot motif, used in the Hero and as a section divider.
-
-## Notes
-
-- No fabricated stats or testimonials — copy reflects Trakka's actual early-stage/pilot status, per product decisions made with the founder.
-- PWA icons remain in `public/`, but automatic service-worker generation is currently disabled until the Workbox dependency chain has a clean security audit.
-- Replace `public/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, and `favicon.svg` with final brand assets when ready — current versions are placeholder-quality programmatic renders, not final logo art.

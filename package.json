@@ -13,7 +13,8 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:e2e": "node e2e/run-e2e.mjs"
+    "test:e2e": "node e2e/run-e2e.mjs",
+    "test:rider": "node --test test/riderDashboardUtils.test.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

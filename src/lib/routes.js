@@ -21,12 +21,16 @@ export const ROUTES = {
   businessAnalytics: '/business/analytics',
   riderDashboard: '/rider/dashboard',
   riderRouteMessages: '/rider/routes/:routeRunId/messages',
+  driverHome: '/driver',
+  driverRoutes: '/driver/routes',
+  driverRouteDetail: '/driver/routes/:routeRunId',
+  driverProfile: '/driver/profile',
   customerDashboard: '/customer/dashboard',
   customerOrderIntake: '/order/:token',
   customerTracking: '/track/:token',
   customerVerify: '/verify/:token',
-  driverSignup: '/driver/signup',
   driverLogin: '/driver/login',
+  driverVerify: '/driver/verify',
 }
 
 export function businessDeliveryDetailsRoute(deliveryId) {
@@ -42,4 +46,8 @@ export function businessRouteRoute(routeRunId) {
 
 export function riderRouteMessagesRoute(routeRunId) {
   return ROUTES.riderRouteMessages.replace(':routeRunId', encodeURIComponent(routeRunId))
+}
+
+export function driverRouteDetailRoute(routeRunId) {
+  return ROUTES.driverRouteDetail.replace(':routeRunId', encodeURIComponent(routeRunId))
 }

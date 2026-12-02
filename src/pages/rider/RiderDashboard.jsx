@@ -1,44 +1,37 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Bike, Check, ChevronRight, Clock3, MapPin, MessageSquareText, Navigation, PackageCheck, RotateCw } from 'lucide-react'
-import { Link } from 'react-router'
-import Alert from '../../components/ui/Alert'
-import Button from '../../components/ui/Button'
-import Loader from '../../components/ui/Loader'
-import Logo from '../../components/ui/Logo'
-import { acceptRiderAssignment, declineRiderAssignment, getRiderRoute } from '../../lib/api'
-import { riderRouteMessagesRoute } from '../../lib/routes'
-import { ASSIGNMENT_STATUSES, ROUTE_RUN_STATUSES } from '../../lib/statuses'
-
-const STATUS_LABELS = {
-  pending: 'Awaiting your response',
-  accepted: 'Assignment accepted',
-  active: 'Route in progress',
-  paused: 'Route paused',
-  completed: 'Route complete',
-  cancelled: 'Route cancelled',
-  rejected: 'Assignment declined',
-}
+import { useCallback, useEffect, useState } from 'react';
+import { Bike, Check, ChevronRight, Clock3, MapPin, MessageSquareText, Navigation, PackageCheck, RotateCw } from 'lucide-react';
+import { Link } from 'react-router';
+import Alert from '../../components/ui/Alert';
+import Button from '../../components/ui/Button';
+import Loader from '../../components/ui/Loader';
+import Logo from '../../components/ui/Logo';
+import usePolling from '../../hooks/usePolling';
+import { acceptRiderAssignment, declineRiderAssignment, getRiderRoute } from '../../lib/api';
+import { riderRouteMessagesRoute } from '../../lib/routes';
+import { readRiderRouteContext, riderDashboardHref } from '../../lib/riderRouteContext';
+import { ASSIGNMENT_STATUSES, ROUTE_RUN_STATUSES } from '../../lib/statuses';
 
 // In-flight/terminal run states that imply the assignment was accepted (or the
 // route moved past it) even when the backend omits route.assignment entirely.
-const RUN_IMPLIED_STATUSES = ['active', 'paused', 'completed', 'cancelled']
+const RUN_IMPLIED_STATUSES = ['active', 'paused', 'completed', 'cancelled'];
 
-function getRouteLink() {
-  const params = new URLSearchParams(window.location.hash.slice(1))
-  const routeRunId = params.get('route') || ''
-  const token = params.get('access') || (routeRunId
-    ? sessionStorage.getItem(`trakka-rider-route-access:${routeRunId}`)
-    : '') || ''
-
-  if (routeRunId && token) sessionStorage.setItem(`trakka-rider-route-access:${routeRunId}`, token)
-  if (window.location.hash) {
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`)
-  }
-  return { routeRunId, token }
-}
+// Human labels for assignment / route-run statuses shown in the status badge.
+const STATUS_LABELS = {
+  pending: 'Pending',
+  assigned: 'Assigned',
+  accepted: 'Accepted',
+  rejected: 'Declined',
+  declined: 'Declined',
+  draft: 'Draft',
+  dispatched: 'Dispatched',
+  active: 'Active',
+  paused: 'Paused',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
 
 function StopStatus({ status }) {
-  const complete = status === 'delivered'
+  const complete = status === 'delivered';
   return (
     <span className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
       complete
@@ -48,59 +41,74 @@ function StopStatus({ status }) {
       {complete ? <Check size={13} /> : <Clock3 size={13} />}
       {status.replaceAll('_', ' ')}
     </span>
-  )
+  );
 }
 
 export default function RiderDashboard() {
-  const [link] = useState(getRouteLink)
-  const { routeRunId, token } = link
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState('')
+  // Read stored context from sessionStorage (survives refresh/Home navigation)
+  const [storedRoute] = useState(() => readRiderRouteContext());
+  const { routeRunId, token } = storedRoute;
+
+  // On mount, if we have no hash but stored context exists, persist it so
+  // subsequent renders can read from sessionStorage reliably.
+  useEffect(() => {
+    if (routeRunId) persistContext(routeRunId, token || '');
+  }, [routeRunId, token]);
+
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+
+  // Polling interval: 7s when a route context exists, otherwise disabled.
+  usePolling(() => {
+    if (!routeRunId) return;
+    getRiderRoute(routeRunId, token || '');
+  }, {
+    getInterval: () => 7_000,
+    enabled: Boolean(routeRunId),
+  });
 
   const load = useCallback(async () => {
-    if (!routeRunId || !token) return
-    setError('')
+    if (!routeRunId) return;
+    setError('');
     try {
-      setData(await getRiderRoute(routeRunId, token))
+      setData(await getRiderRoute(routeRunId, token));
     } catch (err) {
-      setError(err.message)
+      setError(err.message);
     }
-  }, [routeRunId, token])
-
-  useEffect(() => { load() }, [load])
+  }, [routeRunId, token]);
 
   const respond = async (decision) => {
-    setBusy(decision)
-    setError('')
+    setBusy(decision);
+    setError('');
     try {
-      if (decision === 'accept') await acceptRiderAssignment(routeRunId, token)
-      else await declineRiderAssignment(routeRunId, token)
-      await load()
+      if (decision === 'accept') await acceptRiderAssignment(routeRunId, token);
+      else await declineRiderAssignment(routeRunId, token);
+      await load();
     } catch (err) {
-      setError(err.message)
+      setError(err.message);
     } finally {
-      setBusy('')
+      setBusy('');
     }
-  }
+  };
 
-  const stops = data?.stops ?? []
-  const nextStops = stops.filter((stop) => stop.status !== 'delivered').slice(0, 3)
-  const route = data?.route
+  const stops = data?.stops ?? [];
+  const nextStops = stops.filter((stop) => stop.status !== 'delivered').slice(0, 3);
+  const route = data?.route;
   // Fail-closed: never invent 'pending' when the backend field is missing —
   // a renamed field would otherwise show Accept/Decline buttons forever.
-  const savedAssignmentStatus = route?.assignment?.status
-  const runStatus = route?.routeStatus
+  const savedAssignmentStatus = route?.assignment?.status;
+  const runStatus = route?.routeStatus;
   const assignmentStatus =
     (ROUTE_RUN_STATUSES.includes(runStatus) && RUN_IMPLIED_STATUSES.includes(runStatus))
       ? runStatus
       : ASSIGNMENT_STATUSES.includes(savedAssignmentStatus)
         ? savedAssignmentStatus
-        : null
-  const workspace = routeRunId ? riderRouteMessagesRoute(routeRunId) : ''
+        : null;
+  const workspace = routeRunId ? riderRouteMessagesRoute(routeRunId) : '';
   // Only an explicitly-pending persisted assignment opens the accept/decline UI.
-  const assignmentPending = assignmentStatus === 'pending'
-  const terminal = ['completed', 'cancelled', 'rejected'].includes(assignmentStatus)
+  const assignmentPending = assignmentStatus === 'pending';
+  const terminal = ['completed', 'cancelled', 'rejected'].includes(assignmentStatus);
 
   return (
     <div className="min-h-dvh bg-[var(--color-ink)] pb-[max(1rem,env(safe-area-inset-bottom))] text-[var(--color-paper)]">
@@ -154,8 +162,6 @@ export default function RiderDashboard() {
               </div>
             </section>
 
-            {error && <Alert tone="error">{error}</Alert>}
-
             <section className="dashboard-panel overflow-hidden rounded-2xl">
               <div className="flex items-start justify-between gap-4 p-5 sm:p-6">
                 <div>
@@ -174,7 +180,12 @@ export default function RiderDashboard() {
 
               {assignmentStatus === null && !terminal && (
                 <div className="border-t border-[var(--color-border-subtle)] px-5 py-4 text-sm text-[var(--color-paper-dim)]">
-                  Waiting for dispatch to assign you to this route. This page updates once an assignment arrives.
+                  Route status is not available yet. Refresh the route or contact dispatch.
+                </div>
+              )}
+              {assignmentStatus === 'pending' && (
+                <div className="border-t border-[var(--color-border-subtle)] px-5 py-4 text-sm text-[var(--color-paper-dim)]">
+                  Dispatch updates will appear automatically while this assignment is pending.
                 </div>
               )}
 
@@ -266,7 +277,10 @@ export default function RiderDashboard() {
       {data && workspace && (
         <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--color-border-subtle)] bg-[var(--color-ink)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
           <div className="mx-auto grid max-w-2xl grid-cols-3 px-3 py-2">
-            <Link to="/rider/dashboard" className="flex min-h-12 flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--color-route-cyan)]">
+            <Link
+              to={riderDashboardHref(routeRunId, token)}
+              className="flex min-h-12 flex-col items-center justify-center gap-1 text-xs font-medium text-[var(--color-route-cyan)]"
+            >
               <Bike size={18} /> Home
             </Link>
             <Link to={workspace} className="flex min-h-12 flex-col items-center justify-center gap-1 text-xs text-[var(--color-paper-dim)]">
@@ -280,4 +294,10 @@ export default function RiderDashboard() {
       )}
     </div>
   )
+}
+
+// Helper - stored context only (no URL hash)
+function persistContext(routeRunId, token) {
+  if (!routeRunId) return
+  sessionStorage.setItem('trakka-rider-route', JSON.stringify({ routeRunId, token }))
 }

@@ -27,6 +27,7 @@ export default function RouteMap({
   stops = [],
   track = [],
   position = null,
+  recenterSignal = 0,
   className = '',
 }) {
   const holderRef = useRef(null)
@@ -36,6 +37,7 @@ export default function RouteMap({
   const stopLayerRef = useRef(null)
   const riderRef = useRef(null)
   const fittedRef = useRef('')
+  const recenterRef = useRef(recenterSignal)
 
   useEffect(() => {
     if (!holderRef.current || mapRef.current) return undefined
@@ -179,6 +181,18 @@ export default function RouteMap({
     if (!points.length) return
     map.fitBounds(leaflet.latLngBounds(points), { padding: [48, 48], maxZoom: 15 })
   }, [stops, position])
+
+  // Explicit "center on me" requests from the host screen.
+  useEffect(() => {
+    if (recenterSignal === recenterRef.current) return
+    recenterRef.current = recenterSignal
+    const map = mapRef.current
+    if (!map || !position) return
+    map.setView([position.lat, position.lng], Math.max(map.getZoom(), 15), {
+      animate: true,
+      duration: 0.4,
+    })
+  }, [recenterSignal, position])
 
   return (
     <div ref={holderRef} style={containerStyle} className={`h-full w-full ${className}`} />

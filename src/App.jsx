@@ -23,6 +23,12 @@ const DeliveryFlow = lazy(() => import('./pages/business/dashboard/DeliveryFlow'
 const ActivityFeed = lazy(() => import('./pages/business/dashboard/ActivityFeed'))
 const Drivers = lazy(() => import('./pages/business/dashboard/Drivers'))
 const Communications = lazy(() => import('./pages/business/dashboard/Communications'))
+const DriverGuard = lazy(() => import('./components/driver/DriverGuard'))
+const DriverLogin = lazy(() => import('./pages/driver/DriverLogin'))
+const DriverVerify = lazy(() => import('./pages/driver/DriverVerify'))
+const DriverHome = lazy(() => import('./pages/driver/DriverHome'))
+const DriverRouteDetail = lazy(() => import('./pages/driver/DriverRouteDetail'))
+const DriverProfile = lazy(() => import('./pages/driver/DriverProfile'))
 const Reports = lazy(() => import('./pages/business/dashboard/Reports'))
 const RiderDashboard = lazy(() => import('./pages/rider/RiderDashboard'))
 const RiderRouteMessages = lazy(() => import('./pages/rider/RiderRouteMessages'))
@@ -91,6 +97,20 @@ export function AppRoutes() {
         </Route>
         <Route path={ROUTES.riderDashboard} element={<RiderDashboard />} />
         <Route path={ROUTES.riderRouteMessages} element={<RiderRouteMessages />} />
+        <Route path={ROUTES.driverLogin} element={<DriverLogin />} />
+        <Route path={ROUTES.driverVerify} element={<DriverVerify />} />
+        <Route path={ROUTES.driverHome} element={<DriverGuard />}>
+          <Route index element={<DriverHome />} />
+        </Route>
+        <Route path={ROUTES.driverRoutes} element={<DriverGuard />}>
+          <Route index element={<DriverHome />} />
+        </Route>
+        <Route path={ROUTES.driverRouteDetail} element={<DriverGuard />}>
+          <Route index element={<DriverRouteDetail />} />
+        </Route>
+        <Route path={ROUTES.driverProfile} element={<DriverGuard />}>
+          <Route index element={<DriverProfile />} />
+        </Route>
         <Route path={ROUTES.customerOrderIntake} element={<CustomerOrderForm />} />
         <Route path={ROUTES.customerTracking} element={<TrackingPage />} />
         <Route path={ROUTES.customerVerify} element={<VerifyDelivery />} />
