@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
   Clock,
@@ -15,8 +16,8 @@ import Badge from '../../../components/ui/Badge'
 import Button from '../../../components/ui/Button'
 import Loader from '../../../components/ui/Loader'
 import RouteMap from '../../../components/map/RouteMap'
-import usePolling from '../../../hooks/usePolling'
 import { getRouteRunMonitor } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryClient'
 import { humanDateTime, humanTime, relativeTime } from '../../../lib/formatDate'
 import { ROUTES } from '../../../lib/routes'
 
@@ -109,32 +110,21 @@ function StopTime({ stop }) {
  */
 export default function RouteMonitor() {
   const { routeRunId } = useParams()
-  const [route, setRoute] = useState(null)
-  const [error, setError] = useState('')
-  const [notFound, setNotFound] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-
-  const load = async () => {
-    try {
-      setRoute(await getRouteRunMonitor(routeRunId))
-      setError('')
-    } catch (err) {
-      setError(err.message)
-      if (/not found/i.test(err.message)) setNotFound(true)
-    }
-  }
-
-  usePolling(load, {
-    interval: 5_000,
-    enabled: !notFound,
-    getInterval: () => (route?.phase === 'completed' ? 30_000 : 5_000),
+  const {
+    data: route,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.routeMonitor(routeRunId),
+    queryFn: () => getRouteRunMonitor(routeRunId),
+    enabled: Boolean(routeRunId),
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.phase === 'completed' ? 30_000 : 5_000,
   })
-
-  useEffect(() => {
-    setRoute(null)
-    setError('')
-    setNotFound(false)
-  }, [routeRunId])
+  const error = queryError?.message ?? ''
+  const notFound = /not found/i.test(error)
 
   const mapStops = useMemo(
     () =>
@@ -148,7 +138,7 @@ export default function RouteMonitor() {
 
   const refresh = async () => {
     setRefreshing(true)
-    await load()
+    await refetch()
     setRefreshing(false)
   }
 
@@ -166,6 +156,18 @@ export default function RouteMonitor() {
   }
 
   if (!route) {
+    if (error) {
+      return (
+        <div className="mx-auto max-w-lg space-y-4 py-16 text-center">
+          <Alert tone="error">{error}</Alert>
+          <Link to={ROUTES.businessRoutes}>
+            <Button variant="secondary" size="sm">
+              <ArrowLeft size={14} /> Back to routes
+            </Button>
+          </Link>
+        </div>
+      )
+    }
     return (
       <div className="flex min-h-80 items-center justify-center">
         <Loader size={28} />

@@ -1,36 +1,38 @@
 import { useEffect, useState } from 'react'
 import { Outlet, useNavigate } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import { DesktopSidebar, MobileDrawer } from './Sidebar'
 import Topbar from './Topbar'
 import Breadcrumbs from '../ui/Breadcrumbs'
 import CoachTour from './CoachTour'
 import Loader from '../ui/Loader'
 import { getCurrentAccount } from '../../lib/api'
+import { queryKeys } from '../../lib/queryClient'
 import { ROUTES } from '../../lib/routes'
 import useOnboarding from '../../hooks/useOnboarding'
 
 export default function DashboardLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [session, setSession] = useState(null)
   const navigate = useNavigate()
   const onboarding = useOnboarding()
+  const {
+    data: session,
+    isError,
+  } = useQuery({
+    queryKey: queryKeys.account,
+    queryFn: getCurrentAccount,
+    staleTime: 60_000,
+    retry: false,
+  })
 
   useEffect(() => {
-    let cancelled = false
-    getCurrentAccount()
-      .then((account) => {
-        if (cancelled) return
-        if (!account.setupComplete) {
-          navigate(ROUTES.companySetup, { replace: true })
-          return
-        }
-        setSession(account)
-      })
-      .catch(() => navigate(ROUTES.businessLogin, { replace: true }))
-    return () => {
-      cancelled = true
-    }
-  }, [navigate])
+    if (!session) return
+    if (!session.setupComplete) navigate(ROUTES.companySetup, { replace: true })
+  }, [session, navigate])
+
+  useEffect(() => {
+    if (isError) navigate(ROUTES.businessLogin, { replace: true })
+  }, [isError, navigate])
 
   if (!session) {
     return (

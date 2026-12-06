@@ -1,36 +1,38 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useCallback, useContext } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getDriverMe, logoutDriver } from '../lib/api';
+import { queryKeys } from '../lib/queryClient';
 
 const DriverAuthContext = createContext(null);
 
 export function DriverAuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const { data, isPending, refetch } = useQuery({
+    queryKey: queryKeys.driverMe,
+    queryFn: getDriverMe,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const user = data?.rider ?? null;
+  const loading = isPending;
 
   const checkSession = useCallback(async () => {
-    try {
-      const result = await getDriverMe();
-      setUser(result.rider);
-    } catch {
-      setUser(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    checkSession();
-  }, [checkSession]);
+    const result = await refetch();
+    return result.data?.rider ?? null;
+  }, [refetch]);
 
   const logout = useCallback(async () => {
     try {
       await logoutDriver();
-    } catch {
+    } catch (err) {
       console.error('Logout failed', err);
     } finally {
-      setUser(null);
+      queryClient.removeQueries({ queryKey: queryKeys.driverMe })
+      queryClient.removeQueries({ queryKey: queryKeys.driverRoutes })
+      queryClient.removeQueries({ queryKey: ['driver', 'route'] })
     }
-  }, []);
+  }, [queryClient]);
 
   const value = { user, loading, logout, checkSession };
 

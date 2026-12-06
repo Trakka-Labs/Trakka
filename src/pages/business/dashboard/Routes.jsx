@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
   ChevronRight,
@@ -14,8 +15,8 @@ import Badge from '../../../components/ui/Badge'
 import Button from '../../../components/ui/Button'
 import EmptyState from '../../../components/dashboard/EmptyState'
 import Loader from '../../../components/ui/Loader'
-import usePolling from '../../../hooks/usePolling'
 import { getRouteRuns } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryClient'
 import { relativeTime } from '../../../lib/formatDate'
 import { businessRouteRoute, ROUTES } from '../../../lib/routes'
 
@@ -105,21 +106,20 @@ function RouteCard({ route }) {
  * (active first) and links into the route monitor with its map + stop timeline.
  */
 export default function Routes() {
-  const [routes, setRoutes] = useState(null)
-  const [error, setError] = useState('')
-  const [refreshing, setRefreshing] = useState(false)
   const [filter, setFilter] = useState('open')
-
-  const load = async () => {
-    try {
-      setRoutes(await getRouteRuns())
-      setError('')
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  usePolling(load, { interval: 5_000 })
+  const {
+    data: routes,
+    error: queryError,
+    isPending,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.routeRuns,
+    queryFn: getRouteRuns,
+    refetchInterval: 5_000,
+  })
+  const error = queryError?.message ?? ''
+  const refreshing = isFetching && !isPending
 
   const visible = useMemo(() => {
     const list = routes ?? []
@@ -141,13 +141,7 @@ export default function Routes() {
     0,
   )
 
-  const refresh = async () => {
-    setRefreshing(true)
-    await load()
-    setRefreshing(false)
-  }
-
-  if (!routes && !error) {
+  if (isPending) {
     return (
       <div className="flex min-h-80 items-center justify-center">
         <Loader size={28} />
@@ -178,7 +172,7 @@ export default function Routes() {
               <ArrowLeft size={14} /> Back to dispatch
             </Button>
           </Link>
-          <Button variant="secondary" size="sm" onClick={refresh} disabled={refreshing}>
+          <Button variant="secondary" size="sm" onClick={() => refetch()} disabled={refreshing}>
             <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /> Refresh
           </Button>
         </div>

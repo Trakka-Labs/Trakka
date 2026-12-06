@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeft,
   Check,
@@ -13,7 +14,6 @@ import {
   PackageCheck,
   RotateCw,
   ShieldCheck,
-  TriangleAlert,
   X,
 } from 'lucide-react'
 import Button from '../../components/ui/Button'
@@ -37,6 +37,7 @@ import {
   driverStopDisplayMeta,
   driverStopLabel,
 } from '../../lib/driverStatus'
+import { queryKeys } from '../../lib/queryClient'
 import { ROUTES } from '../../lib/routes'
 
 const POLL_MS = 15000
@@ -76,49 +77,32 @@ const DriverRouteDetail = () => {
   const { routeRunId } = useParams()
   const navigate = useNavigate()
 
-  const [data, setData] = useState(null)
+  const {
+    data,
+    error: queryError,
+    isPending,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.driverRoute(routeRunId),
+    queryFn: () => getRiderRoute(routeRunId, ''),
+    enabled: Boolean(routeRunId),
+    retry: false,
+    refetchInterval: POLL_MS,
+  })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
   const [responding, setResponding] = useState('')
   const [busyStop, setBusyStop] = useState('')
   const [otpFor, setOtpFor] = useState(null)
   const [otpValue, setOtpValue] = useState('')
   const [showMap, setShowMap] = useState(true)
   const [recenterSignal, setRecenterSignal] = useState(0)
-  const mounted = useRef(true)
+  const loading = isPending
+  const refreshing = isFetching && !isPending
+  const displayError = error || queryError?.message || ''
 
-  const load = useCallback(
-    async ({ silent = false } = {}) => {
-      if (!routeRunId) return
-      if (silent) setRefreshing(true)
-      else setLoading(true)
-      setError('')
-      try {
-        const result = await getRiderRoute(routeRunId, '')
-        if (mounted.current) setData(result)
-      } catch (err) {
-        if (mounted.current) setError(err.message || 'Failed to load this route.')
-      } finally {
-        if (mounted.current) {
-          setLoading(false)
-          setRefreshing(false)
-        }
-      }
-    },
-    [routeRunId],
-  )
-
-  useEffect(() => {
-    mounted.current = true
-    load()
-    const interval = setInterval(() => load({ silent: true }), POLL_MS)
-    return () => {
-      mounted.current = false
-      clearInterval(interval)
-    }
-  }, [load])
+  const load = () => refetch()
 
   const route = data?.route
   const stops = data?.stops ?? []
@@ -162,7 +146,7 @@ const DriverRouteDetail = () => {
     try {
       if (decision === 'accept') {
         await acceptRiderAssignment(routeRunId, '')
-        await load({ silent: true })
+        await load()
       } else {
         await declineRiderAssignment(routeRunId, '')
         navigate(ROUTES.driverRoutes, { replace: true })
@@ -193,15 +177,16 @@ const DriverRouteDetail = () => {
             : 'Verification code sent to the customer over WhatsApp. Ask them to read it out.',
         )
       } else if (action.kind === 'verify') {
-        await verifyDeliveryOtp(routeRunId, '', stop.orderId, otpValue)
+        const result = await verifyDeliveryOtp(routeRunId, '', stop.orderId, otpValue)
         setOtpFor(null)
         setOtpValue('')
-        setNotice('Code verified. You can now mark the delivery complete.')
-      } else if (action.kind === 'deliver') {
-        await updateStopStatus(routeRunId, '', stop.orderId, 'delivered')
-        setNotice(`Stop ${stop.stopNumber} delivered.`)
+        setNotice(
+          result?.alreadyConfirmed
+            ? `Stop ${stop.stopNumber} was already delivered.`
+            : `Stop ${stop.stopNumber} delivered.`,
+        )
       }
-      await load({ silent: true })
+      await load()
     } catch (err) {
       setError(err.message || 'That action could not be completed.')
     } finally {
@@ -221,7 +206,7 @@ const DriverRouteDetail = () => {
         </button>
         <button
           type="button"
-          onClick={() => load({ silent: true })}
+          onClick={() => load()}
           aria-label="Refresh route"
           disabled={refreshing}
           className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--color-border-subtle)] text-[var(--color-paper-dim)] active:scale-95 disabled:opacity-60"
@@ -234,9 +219,9 @@ const DriverRouteDetail = () => {
         <div className="flex min-h-64 items-center justify-center">
           <Loader size={28} />
         </div>
-      ) : error && !data ? (
+      ) : displayError && !data ? (
         <section className="space-y-4 rounded-2xl border border-[var(--color-border-subtle)] p-5">
-          <Alert tone="error">{error}</Alert>
+          <Alert tone="error">{displayError}</Alert>
           <p className="text-sm leading-6 text-[var(--color-paper-dim)]">
             This route may no longer be assigned to you. Ask dispatch to confirm
             your assignment.
@@ -283,13 +268,13 @@ const DriverRouteDetail = () => {
             </div>
           </section>
 
-          {error && (
+          {displayError && (
             <div className="mt-4">
-              <Alert tone="error">{error}</Alert>
+              <Alert tone="error">{displayError}</Alert>
             </div>
           )}
 
-          {notice && !error && (
+          {notice && !displayError && (
             <div className="mt-4">
               <Alert tone="neutral">{notice}</Alert>
             </div>
@@ -496,20 +481,6 @@ const DriverRouteDetail = () => {
                               <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--color-emerald)]/15 px-3 text-xs font-medium text-[var(--color-mint)]">
                                 <CheckCircle2 size={13} /> Code verified
                               </span>
-                            )}
-                            {verified && (
-                              <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => act(stop, { kind: 'deliver' })}
-                              >
-                                {busy ? (
-                                  <Loader size={13} />
-                                ) : (
-                                  <TriangleAlert size={13} />
-                                )}{' '}
-                                Mark delivered
-                              </Button>
                             )}
                           </div>
                           {otpFor === stop.orderId && !verified && (

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { BarChart3, RefreshCw, Star, TrendingUp, Wallet } from 'lucide-react'
 import Alert from '../../../components/ui/Alert'
 import Badge from '../../../components/ui/Badge'
 import Button from '../../../components/ui/Button'
 import Loader from '../../../components/ui/Loader'
 import { getAnalytics } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryClient'
 import { humanDateTime } from '../../../lib/formatDate'
 
 function money(minor) {
@@ -36,26 +38,18 @@ function Metric({ label, value, hint, icon: Icon, tone = 'cyan' }) {
 }
 
 export default function Reports() {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const load = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      setData(await getAnalytics())
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  useEffect(() => {
-    load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  const {
+    data,
+    error: queryError,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.reports,
+    queryFn: getAnalytics,
+  })
+  const error = queryError?.message ?? ''
+  const busy = isFetching
+  const load = () => refetch()
 
   const dailyMax = useMemo(
     () => Math.max(1, ...(data?.daily ?? []).map((day) => day.revenueMinor)),

@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate, Link } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import { useDriverAuth } from '../../context/DriverAuthContext'
 import { getDriverRoutes } from '../../lib/api'
+import { queryKeys } from '../../lib/queryClient'
 import Loader from '../../components/ui/Loader'
 import Button from '../../components/ui/Button'
 import Alert from '../../components/ui/Alert'
@@ -61,28 +63,19 @@ function RouteCard({ route }) {
 const DriverHome = () => {
   const navigate = useNavigate()
   const { user, logout } = useDriverAuth()
-  const [routes, setRoutes] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    getDriverRoutes()
-      .then((result) => {
-        if (active) setRoutes(result.routes || [])
-      })
-      .catch((err) => {
-        if (active) setError(err.message || 'Failed to load routes.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [])
+  const {
+    data,
+    error: queryError,
+    isPending,
+  } = useQuery({
+    queryKey: queryKeys.driverRoutes,
+    queryFn: getDriverRoutes,
+    refetchInterval: 15_000,
+  })
+  const routes = data?.routes ?? []
+  const loading = isPending
+  const error = queryError?.message ?? ''
 
   const handleLogout = async () => {
     setSigningOut(true)

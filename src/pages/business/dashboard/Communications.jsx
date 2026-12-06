@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Link2, MessageSquareText, RefreshCw, Send, UserRound } from 'lucide-react'
 import Alert from '../../../components/ui/Alert'
 import Badge from '../../../components/ui/Badge'
 import Button from '../../../components/ui/Button'
 import EmptyState from '../../../components/dashboard/EmptyState'
 import Loader from '../../../components/ui/Loader'
-import usePolling from '../../../hooks/usePolling'
 import {
   createOrderLink, createRiderRouteAccess, disableOrderLink, getOrderLinks,
   getBusinessRouteMessages, getCommunicationRoutes, getTrackingAlerts,
   rotateOrderLink, sendBusinessRouteMessage, shareRouteLinks,
 } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryClient'
 import Pagination from '../../../components/ui/Pagination'
 import { ROUTES } from '../../../lib/routes'
 import { humanDateTime } from '../../../lib/formatDate'
@@ -26,9 +27,7 @@ function statusTone(status) {
 }
 
 export default function Communications() {
-  const [routes, setRoutes] = useState(null)
   const [selectedId, setSelectedId] = useState('')
-  const [conversation, setConversation] = useState(null)
   const [draft, setDraft] = useState('')
   const [accessLink, setAccessLink] = useState('')
   const [error, setError] = useState('')
@@ -39,6 +38,32 @@ export default function Communications() {
   const [routesPage, setRoutesPage] = useState(1)
   const [messageWindow, setMessageWindow] = useState(MESSAGES_PAGE_SIZE)
   const endRef = useRef(null)
+  const queryClient = useQueryClient()
+
+  const routesQuery = useQuery({
+    queryKey: queryKeys.communicationsRoutes,
+    queryFn: getCommunicationRoutes,
+    refetchInterval: 4_000,
+  })
+  const conversationQuery = useQuery({
+    queryKey: queryKeys.communicationsConversation(selectedId),
+    queryFn: () => getBusinessRouteMessages(selectedId),
+    enabled: Boolean(selectedId),
+    refetchInterval: 4_000,
+  })
+  const routes = routesQuery.data?.routes ?? null
+  const conversation = conversationQuery.data ?? null
+  const queryError =
+    routesQuery.error?.message ||
+    (conversationQuery.error?.message ?? '')
+  const displayError = error || queryError
+
+  // Default to the first route once the list loads.
+  useEffect(() => {
+    if (routes?.length) {
+      setSelectedId((current) => current || routes[0].routeRunId || '')
+    }
+  }, [routes])
 
   const loadAlerts = useCallback(async () => {
     try {
@@ -116,40 +141,13 @@ export default function Communications() {
     }
   }
 
-  const loadRoutes = useCallback(async () => {
-    const result = await getCommunicationRoutes()
-    setRoutes(result.routes)
-    setSelectedId((current) => current || result.routes[0]?.routeRunId || '')
-  }, [])
+  const loadRoutes = () => routesQuery.refetch()
 
-  const loadConversation = useCallback(async (quiet = false) => {
-    if (!selectedId) return
-    try {
-      const result = await getBusinessRouteMessages(selectedId)
-      setConversation(result)
-      if (!quiet) setError('')
-    } catch (err) {
-      if (!quiet) setError(err.message)
-    }
-  }, [selectedId])
-
+  // Reset per-route UI state when the selected conversation changes.
   useEffect(() => {
-    loadRoutes().catch((err) => setError(err.message))
-  }, [loadRoutes])
-
-  useEffect(() => {
-    setConversation(null)
     setAccessLink('')
     setMessageWindow(MESSAGES_PAGE_SIZE)
-    loadConversation()
-  }, [loadConversation])
-
-  // 4-second refresh: routes list quietly, conversation quietly (errors only
-  // surfaced on manual loads). usePolling also pauses while the tab is hidden.
-  usePolling(
-    () => Promise.all([loadRoutes().catch(() => {}), loadConversation(true)]),
-    { interval: 4_000 },
-  )
+  }, [selectedId])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -161,7 +159,8 @@ export default function Communications() {
     if (!body || !selectedId) return
     setBusy('send')
     try {
-      setConversation(await sendBusinessRouteMessage(selectedId, body, crypto.randomUUID()))
+      const next = await sendBusinessRouteMessage(selectedId, body, crypto.randomUUID())
+      queryClient.setQueryData(queryKeys.communicationsConversation(selectedId), next)
       setDraft('')
       await loadRoutes()
     } catch (err) {
@@ -216,7 +215,7 @@ export default function Communications() {
     loadAlerts()
   }, [loadAlerts, loadOrderLinks])
 
-  if (!routes && !error) {
+  if (!routes && !displayError) {
     return <div className="flex min-h-80 items-center justify-center"><Loader size={28} /></div>
   }
 
@@ -246,7 +245,7 @@ export default function Communications() {
         </span>
       </header>
 
-      {error && <Alert tone="error" className="mb-5">{error}</Alert>}
+      {displayError && <Alert tone="error" className="mb-5">{displayError}</Alert>}
 
       <section className="dashboard-panel mb-5 rounded-lg p-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">

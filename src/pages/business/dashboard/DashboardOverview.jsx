@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useOutletContext } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, Clock3, Package, Truck } from 'lucide-react'
 import OperationsFlow from '../../../components/dashboard/OperationsFlow'
 import SetupChecklist from '../../../components/dashboard/SetupChecklist'
@@ -7,6 +8,7 @@ import RecentActivity from '../../../components/dashboard/RecentActivity'
 import Loader from '../../../components/ui/Loader'
 import Alert from '../../../components/ui/Alert'
 import { getDashboard } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryClient'
 import { relativeTime } from '../../../lib/formatDate'
 
 const METRIC_CONFIG = [
@@ -70,30 +72,16 @@ function StatCards({ metrics }) {
 
 export default function DashboardOverview() {
   const { session, onboarding } = useOutletContext()
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
-
-  const load = () =>
-    getDashboard()
-      .then((result) => {
-        setData(result)
-        setError('')
-      })
-      .catch((err) => setError(err.message))
-
-  useEffect(() => {
-    let cancelled = false
-    getDashboard()
-      .then((result) => {
-        if (!cancelled) setData(result)
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const {
+    data,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.dashboard,
+    queryFn: getDashboard,
+  })
+  const error = queryError?.message ?? ''
+  const load = () => refetch()
 
   const activity = useMemo(
     () => data?.activity.map((item) => ({ ...item, time: relativeTime(item.createdAt) })) || [],

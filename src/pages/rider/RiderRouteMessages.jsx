@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bike, CheckCircle2, CloudRain, MessageSquareText, Navigation,
   QrCode, Send, ShieldCheck, TriangleAlert, X,
@@ -11,12 +12,12 @@ import Loader from '../../components/ui/Loader'
 import Pagination from '../../components/ui/Pagination'
 import Breadcrumbs from '../../components/ui/Breadcrumbs'
 import Logo from '../../components/ui/Logo'
-import usePolling from '../../hooks/usePolling'
 import {
   getRiderRoute, getRiderRouteMessages, prepareDeliveryVerification,
   reportRiderDelay, sendRiderPing, sendRiderRouteMessage, updateStopStatus,
   verifyDeliveryOtp,
 } from '../../lib/api'
+import { queryKeys } from '../../lib/queryClient'
 import { ORDER_STATUS_META, ORDER_STATUSES } from '../../lib/statuses'
 import { humanTime } from '../../lib/formatDate'
 import { riderDashboardHref, riderRouteToken } from '../../lib/riderRouteContext'
@@ -52,10 +53,8 @@ export default function RiderRouteMessages() {
   const { routeRunId } = useParams()
   const token = useMemo(() => riderRouteToken(routeRunId), [routeRunId])
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'chat' ? 'chat' : 'stops')
-  const [route, setRoute] = useState(null)
-  const [conversation, setConversation] = useState(null)
   const [draft, setDraft] = useState('')
-  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
   const [busyStop, setBusyStop] = useState('')
   const [otpFor, setOtpFor] = useState(null)
@@ -68,44 +67,34 @@ export default function RiderRouteMessages() {
   const [messageWindow, setMessageWindow] = useState(MESSAGES_PAGE_SIZE)
   const sending = useRef(false)
   const endRef = useRef(null)
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     if (!window.location.hash) return
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`)
   }, [])
 
-  const loadStops = useCallback(async (quiet = false) => {
-    try {
-      setRoute(await getRiderRoute(routeRunId, token))
-      if (!quiet) setError('')
-      return true
-    } catch (err) {
-      if (!quiet) setError(err.message)
-      return false
-    }
-  }, [routeRunId, token])
+  const routeQuery = useQuery({
+    queryKey: queryKeys.riderRoute(routeRunId, token || ''),
+    queryFn: () => getRiderRoute(routeRunId, token),
+    enabled: Boolean(routeRunId),
+    retry: false,
+    refetchInterval: tab === 'stops' ? 5_000 : false,
+  })
+  const messagesQuery = useQuery({
+    queryKey: queryKeys.riderMessages(routeRunId, token || ''),
+    queryFn: () => getRiderRouteMessages(routeRunId, token),
+    enabled: Boolean(routeRunId),
+    retry: false,
+    refetchInterval: tab === 'chat' ? 5_000 : false,
+  })
+  const route = routeQuery.data ?? null
+  const conversation = messagesQuery.data ?? null
+  const activeQueryError = tab === 'stops' ? routeQuery.error : messagesQuery.error
+  const error = actionError || activeQueryError?.message || ''
 
-  const loadMessages = useCallback(async (quiet = false) => {
-    try {
-      setConversation(await getRiderRouteMessages(routeRunId, token))
-      if (!quiet) setError('')
-      return true
-    } catch (err) {
-      if (!quiet) setError(err.message)
-      return false
-    }
-  }, [routeRunId, token])
-
-  useEffect(() => {
-    loadStops()
-    loadMessages()
-  }, [loadStops, loadMessages])
-
-  // 5s refresh of whichever tab is active; usePolling pauses while hidden.
-  usePolling(
-    (tab === 'stops' ? loadStops : loadMessages).bind(null, true),
-    { interval: 5_000 },
-  )
+  const loadStops = () => routeQuery.refetch()
+  const loadMessages = () => messagesQuery.refetch()
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -151,11 +140,12 @@ export default function RiderRouteMessages() {
     if (!body || sending.current) return
     sending.current = true
     try {
-      setConversation(await sendRiderRouteMessage(routeRunId, token, body, crypto.randomUUID()))
+      const next = await sendRiderRouteMessage(routeRunId, token, body, crypto.randomUUID())
+      queryClient.setQueryData(queryKeys.riderMessages(routeRunId, token || ''), next)
       setDraft('')
-      setError('')
+      setActionError('')
     } catch (err) {
-      setError(err.message)
+      setActionError(err.message)
     } finally {
       sending.current = false
     }
@@ -163,15 +153,15 @@ export default function RiderRouteMessages() {
 
   const act = async (orderId, action, extra) => {
     setBusyStop(orderId)
-    setError('')
+    setActionError('')
     try {
       if (action === 'status') {
         await updateStopStatus(routeRunId, token, orderId, extra)
-        await loadStops(true)
+        await loadStops()
         setNotice(`Stop marked ${ORDER_STATUS_LABELS[extra]?.toLowerCase() ?? extra}.`)
       } else if (action === 'prepare') {
         const result = await prepareDeliveryVerification(routeRunId, token, orderId)
-        await loadStops(true)
+        await loadStops()
         if (result.qrUrl) {
           setQrFor({ orderId, url: result.qrUrl })
           setQrImage(await QRCode.toDataURL(result.qrUrl, { width: 520, margin: 1 }))
@@ -184,29 +174,34 @@ export default function RiderRouteMessages() {
           setNotice('Verification code was relayed to the customer over WhatsApp. Ask them to read it out.')
         }
       } else if (action === 'verify') {
-        await verifyDeliveryOtp(routeRunId, token, orderId, String(extra))
+        const result = await verifyDeliveryOtp(routeRunId, token, orderId, String(extra))
         setOtpFor(null)
         setOtpValue('')
-        setNotice('Code verified. You can mark the delivery complete.')
-        await loadStops(true)
+        const stop = route?.stops?.find((s) => s.orderId === orderId)
+        setNotice(
+          result?.alreadyConfirmed
+            ? `Stop ${stop?.stopNumber ?? ''} was already delivered.`
+            : `Stop ${stop?.stopNumber ?? ''} delivered.`,
+        )
+        await loadStops()
       }
     } catch (err) {
-      setError(err.message)
+      setActionError(err.message)
     } finally {
       setBusyStop('')
     }
   }
 
   const reportDelay = async (reason) => {
-    setError('')
+    setActionError('')
     try {
       const result = await reportRiderDelay(routeRunId, token, reason)
       setNotice(`Delay broadcast sent. Revised ETA shared with customers (${result.revisedEta}).`)
       setDelayFor(false)
       setTab('stops')
-      await loadStops(true)
+      await loadStops()
     } catch (err) {
-      setError(err.message)
+      setActionError(err.message)
     }
   }
 

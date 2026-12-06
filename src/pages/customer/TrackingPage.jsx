@@ -1,12 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useParams } from 'react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Camera, PackageCheck, ShieldCheck, Star, Truck } from 'lucide-react'
 import Alert from '../../components/ui/Alert'
 import Loader from '../../components/ui/Loader'
 import Logo from '../../components/ui/Logo'
 import LiveMap from '../../components/ui/LiveMap'
-import usePolling from '../../hooks/usePolling'
 import { getTracking, submitDeliveryFeedback } from '../../lib/api'
+import { queryKeys } from '../../lib/queryClient'
 import { ORDER_STATUSES, orderStatusIndex } from '../../lib/statuses'
 
 // One ordered timeline, derived from the shared order-status vocabulary so the
@@ -31,8 +32,23 @@ const TIMELINE = TRACKING_STEPS.map(([key, label]) => ({ key, label }))
  */
 export default function TrackingPage() {
   const { token } = useParams()
-  const [tracking, setTracking] = useState(null)
-  const [error, setError] = useState('')
+  const queryClient = useQueryClient()
+  const {
+    data: tracking,
+    error: queryError,
+  } = useQuery({
+    queryKey: queryKeys.tracking(token),
+    queryFn: () => getTracking(token),
+    enabled: Boolean(token),
+    retry: false,
+    refetchInterval: (query) => {
+      const payload = query.state.data?.tracking
+      if (payload?.state === 'delivered' || payload?.state === 'expired') return false
+      const status = payload?.status
+      if (status === 'in_transit' || status === 'arriving') return 4_000
+      return 15_000
+    },
+  })
   const [rating, setRating] = useState(0)
   const [tip, setTip] = useState('')
   const [comment, setComment] = useState('')
@@ -40,31 +56,7 @@ export default function TrackingPage() {
   const [feedbackError, setFeedbackError] = useState('')
 
   const data = tracking?.tracking
-  const stateRef = useRef(null)
-  stateRef.current = data
-
-  // Adaptive polling: 4s while actively en route, 15s otherwise, paused while
-  // hidden, and stopped entirely once delivered/expired. Failures keep polling
-  // — the error only clears once a successful fetch replaces it.
-  const pollEnabled = !data || (data.state !== 'delivered' && data.state !== 'expired')
-  usePolling(
-    async () => {
-      const payload = await getTracking(token)
-      setTracking(payload)
-      setError('')
-    },
-    {
-      enabled: pollEnabled,
-      onError: (err) => {
-        if (err) setError(err.message)
-      },
-      getInterval: () => {
-        const status = stateRef.current?.status
-        if (status === 'in_transit' || status === 'arriving') return 4_000
-        return 15_000
-      },
-    },
-  )
+  const error = queryError?.message ?? ''
 
   const activeIndex = useMemo(() => {
     if (!data) return -1
@@ -90,7 +82,7 @@ export default function TrackingPage() {
         tipAmount: Number(tip) || 0,
         comment: comment.trim() || undefined,
       })
-      setTracking((current) => ({
+      queryClient.setQueryData(queryKeys.tracking(token), (current) => ({
         ...current,
         tracking: { ...current.tracking, feedback: result.feedback },
       }))

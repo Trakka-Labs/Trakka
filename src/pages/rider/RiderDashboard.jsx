@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Bike, Check, ChevronRight, Clock3, MapPin, MessageSquareText, Navigation, PackageCheck, RotateCw } from 'lucide-react';
 import { Link } from 'react-router';
 import Alert from '../../components/ui/Alert';
 import Button from '../../components/ui/Button';
 import Loader from '../../components/ui/Loader';
 import Logo from '../../components/ui/Logo';
-import usePolling from '../../hooks/usePolling';
 import { acceptRiderAssignment, declineRiderAssignment, getRiderRoute } from '../../lib/api';
+import { queryKeys } from '../../lib/queryClient';
 import { riderRouteMessagesRoute } from '../../lib/routes';
 import { readRiderRouteContext, riderDashboardHref } from '../../lib/riderRouteContext';
 import { ASSIGNMENT_STATUSES, ROUTE_RUN_STATUSES } from '../../lib/statuses';
@@ -55,38 +56,34 @@ export default function RiderDashboard() {
     if (routeRunId) persistContext(routeRunId, token || '');
   }, [routeRunId, token]);
 
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState('');
 
   // Polling interval: 7s when a route context exists, otherwise disabled.
-  usePolling(() => {
-    if (!routeRunId) return;
-    getRiderRoute(routeRunId, token || '');
-  }, {
-    getInterval: () => 7_000,
+  const { data: queryData, error: queryError, refetch } = useQuery({
+    queryKey: queryKeys.riderRoute(routeRunId, token || ''),
+    queryFn: () => getRiderRoute(routeRunId, token || ''),
     enabled: Boolean(routeRunId),
+    retry: false,
+    refetchInterval: 7_000,
   });
+  const data = queryData ?? null;
+  const error = actionError || queryError?.message || '';
 
-  const load = useCallback(async () => {
-    if (!routeRunId) return;
-    setError('');
-    try {
-      setData(await getRiderRoute(routeRunId, token));
-    } catch (err) {
-      setError(err.message);
-    }
-  }, [routeRunId, token]);
+  const load = async () => {
+    setActionError('');
+    await refetch();
+  };
 
   const respond = async (decision) => {
     setBusy(decision);
-    setError('');
+    setActionError('');
     try {
       if (decision === 'accept') await acceptRiderAssignment(routeRunId, token);
       else await declineRiderAssignment(routeRunId, token);
       await load();
     } catch (err) {
-      setError(err.message);
+      setActionError(err.message);
     } finally {
       setBusy('');
     }

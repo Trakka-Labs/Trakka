@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDown,
   ArrowUp,
@@ -16,7 +17,6 @@ import Badge from '../../../components/ui/Badge'
 import Button from '../../../components/ui/Button'
 import Loader from '../../../components/ui/Loader'
 import Select from '../../../components/ui/Select'
-import usePolling from '../../../hooks/usePolling'
 import useBusy from '../../../hooks/useBusy'
 import {
   assignDispatchBatch,
@@ -25,6 +25,7 @@ import {
   getDispatchWorkspace,
   saveDispatchSequence,
 } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryClient'
 import Pagination from '../../../components/ui/Pagination'
 import { ROUTES } from '../../../lib/routes'
 
@@ -71,7 +72,12 @@ function Stat({ label, value, icon: Icon, chip, context }) {
 }
 
 export default function Dispatch() {
-  const [data, setData] = useState(null)
+  const queryClient = useQueryClient()
+  const { data, error: queryError, isPending } = useQuery({
+    queryKey: queryKeys.dispatch,
+    queryFn: getDispatchWorkspace,
+    refetchInterval: 5_000,
+  })
   const [selected, setSelected] = useState(new Set())
   const [riders, setRiders] = useState({})
   const [confirming, setConfirming] = useState('')
@@ -81,25 +87,18 @@ export default function Dispatch() {
   const [error, setError] = useState('')
   const [readyPage, setReadyPage] = useState(1)
   const [expandedBatches, setExpandedBatches] = useState(new Set())
+  const displayError = error || queryError?.message || ''
 
-  const load = async () => {
-    setError('')
-    try {
-      const next = await getDispatchWorkspace()
-      setData(next)
-      // Drop selections for orders that left the ready pool (built, assigned or
-      // consumed elsewhere) so "Review N selected" never counts ghosts.
-      const readyIds = new Set(next.orders.map((order) => order.id))
-      setSelected((current) => {
-        const filtered = [...current].filter((id) => readyIds.has(id))
-        return filtered.length === current.size ? current : new Set(filtered)
-      })
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  usePolling(load, { interval: 5_000 })
+  // Drop selections for orders that left the ready pool (built, assigned or
+  // consumed elsewhere) so "Review N selected" never counts ghosts.
+  useEffect(() => {
+    if (!data?.orders) return
+    const readyIds = new Set(data.orders.map((order) => order.id))
+    setSelected((current) => {
+      const filtered = [...current].filter((id) => readyIds.has(id))
+      return filtered.length === current.size ? current : new Set(filtered)
+    })
+  }, [data])
 
   const modalOpen = dispatchOpen || Boolean(discontinuing)
   useEffect(() => {
@@ -138,7 +137,7 @@ export default function Dispatch() {
       setError('')
       try {
         const next = await action()
-        setData(next)
+        queryClient.setQueryData(queryKeys.dispatch, next)
         setConfirming('')
         return next
       } catch (err) {
@@ -186,7 +185,7 @@ export default function Dispatch() {
       return next
     })
 
-  if (!data && !error) {
+  if (isPending) {
     return <div className="flex min-h-80 items-center justify-center"><Loader size={28} /></div>
   }
 
@@ -226,7 +225,7 @@ export default function Dispatch() {
         </div>
       </header>
 
-      {error && <Alert tone="error">{error}</Alert>}
+      {displayError && <Alert tone="error">{displayError}</Alert>}
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {STATS.map(({ key, label, icon, chip, context }) => (

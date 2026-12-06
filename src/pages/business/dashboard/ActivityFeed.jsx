@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Activity, RefreshCw } from 'lucide-react'
 import Alert from '../../../components/ui/Alert'
 import Button from '../../../components/ui/Button'
@@ -7,6 +8,7 @@ import { ActivityTimeline } from '../../../components/dashboard/RecentActivity'
 import Loader from '../../../components/ui/Loader'
 import Pagination from '../../../components/ui/Pagination'
 import { getActivityFeed } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryClient'
 import { relativeTime } from '../../../lib/formatDate'
 
 const PAGE_SIZE = 20
@@ -18,26 +20,19 @@ const PAGE_SIZE = 20
  */
 export default function ActivityFeed() {
   const [page, setPage] = useState(1)
-  const [data, setData] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  const load = async (targetPage = page) => {
-    setBusy(true)
-    setError('')
-    try {
-      setData(await getActivityFeed({ page: targetPage, pageSize: PAGE_SIZE }))
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  useEffect(() => {
-    load(page)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page])
+  const {
+    data,
+    error: queryError,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.activityFeed(page),
+    queryFn: () => getActivityFeed({ page, pageSize: PAGE_SIZE }),
+    placeholderData: (previous) => previous,
+  })
+  const error = queryError?.message ?? ''
+  const busy = isFetching
+  const load = () => refetch()
 
   if (!data && !error) {
     return <div className="flex min-h-80 items-center justify-center"><Loader size={28} /></div>
